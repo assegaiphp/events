@@ -96,7 +96,8 @@ beforeEach(function (): void {
   $this->workingDirectory = sys_get_temp_dir() . '/assegai-events-tests-' . bin2hex(random_bytes(6));
   $this->configDirectory = $this->workingDirectory . '/config';
 
-  @mkdir($this->configDirectory, 0777, true);
+  mkdir($this->configDirectory, 0700, true);
+  mkdir($this->workingDirectory . '/src', 0700);
 
   file_put_contents($this->workingDirectory . '/composer.json', json_encode([
     'name' => 'tests/events-app',
