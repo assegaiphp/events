@@ -15,7 +15,7 @@ jobs:
     uses: assegaiphp/core/.github/workflows/package-policy.yml@d9f44d59d3157e55a342d101ff7157a907bf9796
     with:
       console-ref: d66c11df1916a08b10c9006862a2d8d7bfedd96f
-      core-ref: 9a405927081cf3573faa38b9b87239c21707fae8
+      core-ref: e31ffdfacf629241fd7a1d1a4f69f52f3ecd0e2f
       inventory: meta/releases/0.11.json
 
   build:
@@ -41,6 +41,10 @@ jobs:
       - name: Validate composer.json and composer.lock
         run: composer validate --strict
 
+      - name: Validate the latest-PHP test tools lock
+        if: matrix.php-version == 'latest'
+        run: composer --working-dir=tools/latest-php-tests validate --strict
+
       - name: Cache Composer packages
         id: composer-cache
         uses: actions/cache@v4
@@ -52,10 +56,26 @@ jobs:
             ${{ runner.os }}-php-
 
       - name: Install dependencies
+        if: matrix.php-version != 'latest'
         run: composer install --prefer-dist --no-progress
+
+      - name: Install runtime dependencies and the latest-PHP test tools
+        if: matrix.php-version == 'latest'
+        run: |
+          composer install --no-dev --prefer-dist --no-progress
+          composer --working-dir=tools/latest-php-tests install --prefer-dist --no-progress
 
       - name: Audit locked dependencies
         run: composer audit --locked
 
+      - name: Audit the latest-PHP test tools
+        if: matrix.php-version == 'latest'
+        run: composer --working-dir=tools/latest-php-tests audit --locked
+
       - name: Run test suite
+        if: matrix.php-version != 'latest'
         run: composer test
+
+      - name: Run test suite on latest PHP
+        if: matrix.php-version == 'latest'
+        run: php tools/latest-php-tests/vendor/bin/pest --configuration=phpunit.xml --test-directory=../../tests tests/Standalone

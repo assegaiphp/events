@@ -28,7 +28,7 @@ class EventEmitter implements EventEmitterInterface
   {
   }
 
-  public function on(string $event, callable $listener, int $priority = 0, bool $suppressErrors = false): static
+  public function addListener(string $event, callable $listener, int $priority = 0, bool $suppressErrors = false): static
   {
     $this->guardListenerLimit($event);
     $this->listeners[$event] ??= [];
@@ -38,7 +38,13 @@ class EventEmitter implements EventEmitterInterface
     return $this;
   }
 
-  public function once(string $event, callable $listener, int $priority = 0, bool $suppressErrors = false): static
+  /** @deprecated Use addListener() instead. Scheduled for removal in Assegai Events 0.13.0. */
+  public function on(string $event, callable $listener, int $priority = 0, bool $suppressErrors = false): static
+  {
+    return $this->addListener($event, $listener, $priority, $suppressErrors);
+  }
+
+  public function addOneTimeListener(string $event, callable $listener, int $priority = 0, bool $suppressErrors = false): static
   {
     $this->guardListenerLimit($event);
     $this->listeners[$event] ??= [];
@@ -48,23 +54,35 @@ class EventEmitter implements EventEmitterInterface
     return $this;
   }
 
-  public function onFailure(callable|EventFailureHandlerInterface $handler): static
+  /** @deprecated Use addOneTimeListener() instead. Scheduled for removal in Assegai Events 0.13.0. */
+  public function once(string $event, callable $listener, int $priority = 0, bool $suppressErrors = false): static
+  {
+    return $this->addOneTimeListener($event, $listener, $priority, $suppressErrors);
+  }
+
+  public function addFailureHandler(callable|EventFailureHandlerInterface $handler): static
   {
     $this->failureHandlers[] = $handler;
 
     return $this;
   }
 
-  public function off(string $event, callable $listener): void
+  /** @deprecated Use addFailureHandler() instead. Scheduled for removal in Assegai Events 0.13.0. */
+  public function onFailure(callable|EventFailureHandlerInterface $handler): static
+  {
+    return $this->addFailureHandler($handler);
+  }
+
+  public function removeListener(string $event, callable $listener): void
   {
     if (!isset($this->listeners[$event])) {
       return;
     }
 
-    $listenerId = $this->listenerId($listener);
+    $listenerId = $this->resolveListenerId($listener);
 
     foreach ($this->listeners[$event] as $index => $definition) {
-      if ($this->listenerId($definition->listener) !== $listenerId) {
+      if ($this->resolveListenerId($definition->listener) !== $listenerId) {
         continue;
       }
 
@@ -78,6 +96,12 @@ class EventEmitter implements EventEmitterInterface
     }
   }
 
+  /** @deprecated Use removeListener() instead. Scheduled for removal in Assegai Events 0.13.0. */
+  public function off(string $event, callable $listener): void
+  {
+    $this->removeListener($event, $listener);
+  }
+
   public function clearFailureHandlers(): void
   {
     $this->failureHandlers = [];
@@ -88,7 +112,7 @@ class EventEmitter implements EventEmitterInterface
     $eventName = EventNameResolver::resolve($event);
     $eventObject = is_object($event) ? $event : null;
     $primaryArgument = $eventObject ?? $payload;
-    $matchedListeners = $this->listenersFor($eventName);
+    $matchedListeners = $this->getListenersFor($eventName);
     $results = [];
 
     foreach ($matchedListeners as $definition) {
@@ -105,7 +129,7 @@ class EventEmitter implements EventEmitterInterface
             eventName: $eventName,
             registeredEvent: $definition->event,
             listener: $definition->listener,
-            listenerId: $this->listenerId($definition->listener),
+            listenerId: $this->resolveListenerId($definition->listener),
             throwable: $throwable,
             primaryArgument: $primaryArgument,
             eventObject: $eventObject,
@@ -139,6 +163,15 @@ class EventEmitter implements EventEmitterInterface
 
   /**
    * @return array<int, ListenerDefinition>
+   */
+  public function getListenersFor(string $eventName): array
+  {
+    return $this->listenersFor($eventName);
+  }
+
+  /**
+   * @return array<int, ListenerDefinition>
+   * @deprecated Use getListenersFor() instead. Scheduled for removal in Assegai Events 0.13.0.
    */
   public function listenersFor(string $eventName): array
   {
@@ -203,22 +236,19 @@ class EventEmitter implements EventEmitterInterface
     return 1 === preg_match('/^' . $expression . '$/', $eventName);
   }
 
-  private function listenerId(callable $listener): string
+  private function resolveListenerId(callable $listener): string
   {
     if (is_array($listener)) {
-      $target = is_object($listener[0]) ? spl_object_hash($listener[0]) : (string) $listener[0];
+      $target = is_object($listener[0]) ? spl_object_id($listener[0]) : (string) $listener[0];
       return $target . '::' . (string) $listener[1];
     }
 
-    if ($listener instanceof \Closure) {
-      return spl_object_hash($listener);
-    }
-
-    if (is_object($listener)) {
-      return spl_object_hash($listener) . '::__invoke';
-    }
-
-    return (string) $listener;
+    return match (true) {
+      is_string($listener) => $listener,
+      $listener instanceof \Closure => (string) spl_object_id($listener),
+      is_object($listener) => spl_object_id($listener) . '::__invoke',
+      default => throw new \TypeError('Unsupported listener type ' . get_debug_type($listener)),
+    };
   }
 
   private function invokeListener(
@@ -261,7 +291,7 @@ class EventEmitter implements EventEmitterInterface
       return new ReflectionMethod($listener, '__invoke');
     }
 
-    return new ReflectionFunction($listener);
+    return new ReflectionFunction($listener(...));
   }
 
   private function dispatchFailure(EventListenerFailure $failure): void

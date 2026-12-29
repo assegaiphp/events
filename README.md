@@ -134,7 +134,7 @@ use Assegai\Events\EventEmitter;
 
 $events = new EventEmitter();
 
-$events->on('orders.created', function (array $payload) {
+$events->addListener('orders.created', function (array $payload) {
   // send email, update projections, etc.
 });
 
@@ -157,7 +157,7 @@ final readonly class OrderCreated
 
 $events = new EventEmitter();
 
-$events->on(OrderCreated::class, function (OrderCreated $event) {
+$events->addListener(OrderCreated::class, function (OrderCreated $event) {
   // handle typed event object
 });
 
@@ -205,7 +205,7 @@ use Assegai\Events\EventListenerFailure;
 
 $events = new EventEmitter();
 
-$events->onFailure(function (EventListenerFailure $failure): void {
+$events->addFailureHandler(function (EventListenerFailure $failure): void {
   error_log(sprintf(
     'Event listener failed for %s (%s): %s',
     $failure->eventName,
@@ -315,6 +315,21 @@ final class OutboxDrainService
 ```
 
 One important boundary: the ORM-backed store gives you a real durable table and relay flow, but strict single-transaction outbox guarantees still depend on how your application manages database transactions. If you need the domain write and outbox append to share the exact same transaction, construct the store around a repository or manager that participates in that same unit of work.
+
+## Updating method calls
+
+The following methods still work through 0.12.x and are scheduled for removal
+in 0.13.0. Update calls by hand. Custom `EventEmitterInterface` implementations
+can keep their existing method signatures while adding the replacement methods.
+
+| Deprecated | Replacement |
+| --- | --- |
+| `EventEmitter::on()` | `addListener()` |
+| `EventEmitter::once()` | `addOneTimeListener()` |
+| `EventEmitter::off()` | `removeListener()` |
+| `EventEmitter::onFailure()` | `addFailureHandler()` |
+| `EventEmitter::listenersFor()` | `getListenersFor()` |
+| `EventEmitterConfig::fromArray()` | `createFromArray()` |
 
 ## Notes
 

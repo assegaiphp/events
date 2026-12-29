@@ -14,7 +14,7 @@ class AssegaiEventEmitter extends EventEmitter
   {
     parent::__construct(
       $projectConfig instanceof ProjectConfig
-        ? EventEmitterConfig::fromArray((array) ($projectConfig->get('events', []) ?? []))
+        ? EventEmitterConfig::createFromArray((array) ($projectConfig->get('events', []) ?? []))
         : new EventEmitterConfig(),
     );
   }

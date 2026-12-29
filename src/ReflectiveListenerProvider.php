@@ -7,18 +7,20 @@ use Assegai\Events\Interfaces\EventEmitterInterface;
 use Assegai\Events\Interfaces\ListenerProviderInterface;
 use ReflectionClass;
 use ReflectionMethod;
+use WeakMap;
 
 class ReflectiveListenerProvider implements ListenerProviderInterface
 {
   /**
-   * @var array<string, true>
+   * @var WeakMap<object, array<string, true>>
    */
-  private array $registeredListeners = [];
+  private readonly WeakMap $registeredListeners;
 
   public function __construct(
     private readonly EventEmitterInterface $emitter,
   )
   {
+    $this->registeredListeners = new WeakMap();
   }
 
   public function register(object ...$listeners): void
@@ -39,27 +41,32 @@ class ReflectiveListenerProvider implements ListenerProviderInterface
         $events = is_array($metadata->event) ? $metadata->event : [$metadata->event];
 
         foreach ($events as $eventName) {
-          $registrationKey = $this->registrationKey($listener, $method, $eventName, $metadata->once);
+          $registrationKey = $this->createRegistrationKey($method, $eventName, $metadata->once);
 
-          if (isset($this->registeredListeners[$registrationKey])) {
+          if (isset($this->registeredListeners[$listener][$registrationKey])) {
             continue;
           }
 
+          $callback = [$listener, $method->getName()];
+          if (!is_callable($callback)) {
+            throw new \TypeError("Event listener {$method->class}::{$method->name} is not callable.");
+          }
+
+          // Custom emitters only have to implement the original interface through 0.12.x.
           if ($metadata->once) {
-            $this->emitter->once($eventName, [$listener, $method->getName()], $metadata->priority, $metadata->suppressErrors);
-            $this->registeredListeners[$registrationKey] = true;
-            continue;
+            $this->emitter->once($eventName, $callback, $metadata->priority, $metadata->suppressErrors);
+          } else {
+            $this->emitter->on($eventName, $callback, $metadata->priority, $metadata->suppressErrors);
           }
-
-          $this->emitter->on($eventName, [$listener, $method->getName()], $metadata->priority, $metadata->suppressErrors);
-          $this->registeredListeners[$registrationKey] = true;
+          $this->registeredListeners[$listener] ??= [];
+          $this->registeredListeners[$listener][$registrationKey] = true;
         }
       }
     }
   }
 
-  private function registrationKey(object $listener, ReflectionMethod $method, string $eventName, bool $once): string
+  private function createRegistrationKey(ReflectionMethod $method, string $eventName, bool $once): string
   {
-    return spl_object_hash($listener) . '::' . $method->getName() . '@' . $eventName . '#once:' . ($once ? '1' : '0');
+    return $method->getName() . '@' . $eventName . '#once:' . ($once ? '1' : '0');
   }
 }
