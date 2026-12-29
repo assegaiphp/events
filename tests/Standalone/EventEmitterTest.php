@@ -181,6 +181,50 @@ it('does not duplicate reflective listener registrations for the same instance',
   expect($listener->received)->toBe(['named:9']);
 });
 
+it('registers a new listener after the previous instance has been released', function (): void {
+  $emitter = new EventEmitter();
+  $provider = new ReflectiveListenerProvider($emitter);
+  $deliveries = [];
+
+  for ($orderId = 1; $orderId <= 4; $orderId++) {
+    $listener = new OrderListener();
+    $provider->register($listener, $listener);
+    $emitter->emit('orders.created', ['orderId' => $orderId]);
+    $deliveries[] = $listener->received;
+    $emitter->clear();
+    unset($listener);
+  }
+
+  expect($deliveries)->toBe([['named:1'], ['named:2'], ['named:3'], ['named:4']]);
+});
+
+it('removes only the selected invokable object or method', function (): void {
+  $emitter = new EventEmitter();
+  $first = new class {
+    public string $name = 'first';
+
+    public function __invoke(): string
+    {
+      return $this->name;
+    }
+
+    public function handle(): string
+    {
+      return $this->name . ' method';
+    }
+  };
+  $second = clone $first;
+  $second->name = 'second';
+  $emitter->addListener('post', $first);
+  $emitter->addListener('post', $second);
+  $emitter->addListener('post', [$first, 'handle']);
+  $emitter->addListener('post', [$second, 'handle']);
+  $emitter->removeListener('post', [$first, '__invoke']);
+  $emitter->off('post', [$second, 'handle']);
+
+  expect($emitter->emit('post'))->toBe(['second', 'first method']);
+});
+
 it('enforces the configured listener limit', function (): void {
   $emitter = new EventEmitter(new EventEmitterConfig(maxListeners: 1));
 
@@ -283,6 +327,23 @@ it('sends suppressed failures to both failure handler APIs', function (): void {
 
   expect($emitter->emit('fail'))->toBe([])
     ->and($errors)->toBe(['bad event', 'bad event']);
+});
+
+it('keeps a string identifier for each live callback in failure reports', function (): void {
+  $emitter = new EventEmitter();
+  $ids = [];
+  $emitter->addFailureHandler(static function (EventListenerFailure $error) use (&$ids): void {
+    $ids[] = $error->listenerId;
+  });
+  $callback = static fn () => throw new RuntimeException('callback failed');
+  $other = clone $callback;
+  $emitter->on('task', $callback, suppressErrors: true);
+  $emitter->addListener('task', $other, suppressErrors: true);
+  $emitter->emit('task');
+  $emitter->removeListener('task', $other);
+  $emitter->emit('task');
+
+  expect($ids)->toBe([(string) spl_object_id($callback), (string) spl_object_id($other), (string) spl_object_id($callback)]);
 });
 
 it('honours an existing listener lookup override on dispatch', function (): void {

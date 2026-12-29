@@ -239,14 +239,14 @@ class EventEmitter implements EventEmitterInterface
   private function resolveListenerId(callable $listener): string
   {
     if (is_array($listener)) {
-      $target = is_object($listener[0]) ? spl_object_hash($listener[0]) : (string) $listener[0];
+      $target = is_object($listener[0]) ? spl_object_id($listener[0]) : (string) $listener[0];
       return $target . '::' . (string) $listener[1];
     }
 
     return match (true) {
       is_string($listener) => $listener,
-      $listener instanceof \Closure => spl_object_hash($listener),
-      is_object($listener) => spl_object_hash($listener) . '::__invoke',
+      $listener instanceof \Closure => (string) spl_object_id($listener),
+      is_object($listener) => spl_object_id($listener) . '::__invoke',
       default => throw new \TypeError('Unsupported listener type ' . get_debug_type($listener)),
     };
   }

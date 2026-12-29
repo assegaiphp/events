@@ -7,18 +7,20 @@ use Assegai\Events\Interfaces\EventEmitterInterface;
 use Assegai\Events\Interfaces\ListenerProviderInterface;
 use ReflectionClass;
 use ReflectionMethod;
+use WeakMap;
 
 class ReflectiveListenerProvider implements ListenerProviderInterface
 {
   /**
-   * @var array<string, true>
+   * @var WeakMap<object, array<string, true>>
    */
-  private array $registeredListeners = [];
+  private readonly WeakMap $registeredListeners;
 
   public function __construct(
     private readonly EventEmitterInterface $emitter,
   )
   {
+    $this->registeredListeners = new WeakMap();
   }
 
   public function register(object ...$listeners): void
@@ -39,9 +41,9 @@ class ReflectiveListenerProvider implements ListenerProviderInterface
         $events = is_array($metadata->event) ? $metadata->event : [$metadata->event];
 
         foreach ($events as $eventName) {
-          $registrationKey = $this->createRegistrationKey($listener, $method, $eventName, $metadata->once);
+          $registrationKey = $this->createRegistrationKey($method, $eventName, $metadata->once);
 
-          if (isset($this->registeredListeners[$registrationKey])) {
+          if (isset($this->registeredListeners[$listener][$registrationKey])) {
             continue;
           }
 
@@ -56,14 +58,15 @@ class ReflectiveListenerProvider implements ListenerProviderInterface
           } else {
             $this->emitter->on($eventName, $callback, $metadata->priority, $metadata->suppressErrors);
           }
-          $this->registeredListeners[$registrationKey] = true;
+          $this->registeredListeners[$listener] ??= [];
+          $this->registeredListeners[$listener][$registrationKey] = true;
         }
       }
     }
   }
 
-  private function createRegistrationKey(object $listener, ReflectionMethod $method, string $eventName, bool $once): string
+  private function createRegistrationKey(ReflectionMethod $method, string $eventName, bool $once): string
   {
-    return spl_object_hash($listener) . '::' . $method->getName() . '@' . $eventName . '#once:' . ($once ? '1' : '0');
+    return $method->getName() . '@' . $eventName . '#once:' . ($once ? '1' : '0');
   }
 }
